@@ -1,0 +1,42 @@
+{
+  "projectVersion": 2,
+  "files": [
+    "PVTK_1_Android_v37.apk"
+  ],
+  "treeExpansionsV2": [
+    "p:com.hz.main"
+  ],
+  "codeData": {
+    "comments": [],
+    "renames": []
+  },
+  "openTabs": [
+    {
+      "type": "class",
+      "tabPath": "com.hz.main.GameText",
+      "subPath": "0",
+      "caret": 120752,
+      "view": {
+        "x": 6,
+        "y": 23945
+      },
+      "active": true,
+      "pinned": false,
+      "bookmarked": false,
+      "hidden": false,
+      "previewTab": false
+    }
+  ],
+  "cacheDir": "C:\\Users\\congmanh\\AppData\\Local\\skylot\\jadx\\cache\\projects\\PVTK_1_Android_v37-50ce88d2a61aaa844171ed351f3f4e12",
+  "enableLiveReload": false,
+  "searchHistory": [
+    "STR_RUN_ERROR",
+    "vận hành ",
+    "STR_PLEASE_WIAT",
+    "hãy đợi...",
+    "123."
+  ],
+  "searchResourcesFilter": "$TEXT",
+  "searchResourcesSizeLimit": 0,
+  "pluginOptions": {}
+}

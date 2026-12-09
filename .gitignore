@@ -1,16 +1,8 @@
-# Compiled class file
+# Java
 *.class
-
-# Log file
 *.log
-
-# BlueJ files
 *.ctxt
-
-# Mobile Tools for Java (J2ME)
 .mtj.tmp/
-
-# Package Files #
 *.jar
 *.war
 *.nar
@@ -18,7 +10,22 @@
 *.zip
 *.tar.gz
 *.rar
-
-# virtual machine crash logs, see http://www.java.com/en/download/help/error_hotspot.xml
 hs_err_pid*
-replay_pid*
+
+# Python
+__pycache__/
+
+# Dữ liệu cục bộ (không đưa lên git)
+# data/*
+# !data/server/
+# data/server/*
+!data/server/.gitkeep
+!data/decoded/
+data/decoded/*
+!data/decoded/.gitkeep
+logs/
+
+apk/*.idsig
+apk/*.keystore
+
+bin/36.1.0/*

@@ -1,5 +1,4 @@
-# Server local Phong Vân Truyền Kỳ (PVTK)
-
+# Server local 
 Bộ công cụ: giải nén / sửa IP / build / ký APK, bắt dữ liệu từ server chính (Wireshark) và chạy server local để test.
 
 > **Chỉ có MỘT file được chạy: `server\server_live.py`.** Các file `.py` khác trong `server\` là module con, không chạy riêng
@@ -21,7 +20,7 @@ Bộ công cụ: giải nén / sửa IP / build / ký APK, bắt dữ liệu t�
 │   ├─ server\                  dữ liệu server bắt từ server chính (map, npc, ảnh, sprite, nhiệm vụ, ...)
 │   └─ decoded\                 APK đã giải nén bằng apktool
 ├─ apk\
-│   ├─ PVTK_1_Android_v37.apk   APK gốc                      (bạn chép vào)
+│   ├─ *_1_Android_v37.apk      APK gốc                      (bạn chép vào)
 │   ├─ server_local.apk         APK sau khi build + ký       (sinh ra)
 │   └─ server.keystore          keystore
 └─ bin\
@@ -37,8 +36,8 @@ Bộ công cụ: giải nén / sửa IP / build / ký APK, bắt dữ liệu t�
 | `server\server.db` | Cơ sở dữ liệu người chơi: tài khoản, nhân vật, vị trí, chỉ số, tiến độ nhiệm vụ. |
 | `bin\ApkToolGui\ApkToolGui.java` | Giao diện: giải nén APK, đổi IP server, đổi package, đổi tên ứng dụng, build, căn chỉnh, ký APK; tab "Server live" có 2 terminal độc lập (server local, server chính) với nút chạy / dừng / khởi động lại riêng. |
 | `logs\laster_local.log`, `logs\laster_server.log` | Log lần chạy mới nhất của server local và của server chính (bắt gói). Mỗi lần chạy mới, log cũ được nén thành `logs\local_<ngày>-<số>.log.gz` / `logs\server_<ngày>-<số>.log.gz` (giống server Minecraft). |
-| `apk\...` | Chứa APK gốc `PVTK_1_Android_v37.apk`, APK build ra `server_local.apk` và khóa ký `server.keystore`. |
-| `apk\server.keystore` | Khóa ký APK. Bản cập nhật APK phải ký cùng khóa nên đừng làm mất. Alias bên trong vẫn là `pvtk` (alias nằm trong keystore, không đổi được bằng cách đổi tên file). |
+| `apk\...` | Chứa APK gốc `*_1_Android_v37.apk`, APK build ra `server_local.apk` và khóa ký `server.keystore`. |
+| `apk\server.keystore` | Khóa ký APK. Bản cập nhật APK phải ký cùng khóa nên đừng làm mất. Alias bên trong vẫn là `*` (alias nằm trong keystore, không đổi được bằng cách đổi tên file). |
 | `data\...` | Dữ liệu đầu vào và dữ liệu sinh ra (xem mục 5). |
 
 Các file còn lại trong `server\` là module con, không mô tả và không chạy riêng.
@@ -48,7 +47,7 @@ Các file còn lại trong `server\` là module con, không mô tả và không 
 1. Python 3.10 trở lên.
 2. JDK (có `javac`) để biên dịch giao diện APK; Java trong PATH.
 3. Wireshark có tick **TShark** (và Npcap) nếu muốn bắt gói trực tiếp. Bắt gói thường cần chạy terminal bằng quyền Administrator.
-4. Chép APK gốc `PVTK_1_Android_v37.apk` vào `apk\` và `apktool_3.0.3.jar` vào `data\`. Giữ nguyên `bin\36.1.0\`.
+4. Chép APK gốc `*_1_Android_v37.apk` vào `apk\` và `apktool_3.0.3.jar` vào `data\`. Giữ nguyên `bin\36.1.0\`.
 
 Kiểm tra mọi đường dẫn:
 
@@ -69,7 +68,7 @@ python server\server_live.py gui
 Tự biên dịch `bin\ApkToolGui\ApkToolGui.java` (lần đầu hoặc khi file đổi) rồi mở giao diện. Tab **Server live** có 2 terminal chạy độc lập,
 mỗi bên một ô log và nút Chạy / Dừng / Khởi động lại riêng: **Server local** (`serve`) và **Server chính** (`live --iface N --no-serve`, bắt gói Wireshark).
 Nút "Liệt kê card mạng" cho biết số card để điền; "Chạy cả hai" bật lần lượt cả hai. Thứ tự dùng:
-giải nén `apk\PVTK_1_Android_v37.apk` vào `data\decoded` → đổi IP / package / tên ứng dụng → build và ký ra `apk\server_local.apk`.
+giải nén `apk\*_1_Android_v37.apk` vào `data\decoded` → đổi IP / package / tên ứng dụng → build và ký ra `apk\server_local.apk`.
 Giải nén lại chỉ xóa `data\decoded`, **không** động tới `data\server`. Biên dịch lại bắt buộc: thêm `--rebuild`.
 
 ### 4.2. Chạy server local
@@ -163,14 +162,14 @@ Xem đủ lệnh: `python server\server_live.py db --help`.
 
 ### 4.6. Chuyển file từ bố cục cũ
 
-APK build + ký luôn được ghi vào `apk\` (tên mặc định `apk\server_local.apk`; nếu ô "APK đã ký" chỉ có tên file thì cũng vào `apk\`). File build ở chỗ cũ như `data\PVTK_local.apk` được `migrate` chuyển sang `apk\server_local.apk`.
+APK build + ký luôn được ghi vào `apk\` (tên mặc định `apk\server_local.apk`; nếu ô "APK đã ký" chỉ có tên file thì cũng vào `apk\`). File build ở chỗ cũ như `data\*_local.apk` được `migrate` chuyển sang `apk\server_local.apk`.
 
 ```
 # xem trước
 python server\server_live.py migrate --dry
 ```
 ```
-# chuyển data\PVTK_local.apk, keystore, APK gốc cũ vào apk\
+# chuyển data\*_local.apk, keystore, APK gốc cũ vào apk\
 # chép App\decoded\unknown -> data\server (không ghi đè file đã có)
 python server\server_live.py migrate
 ```
@@ -197,8 +196,8 @@ python server\server_live.py migrate --move
 ## 6. Chuyển từ cấu trúc cũ sang cấu trúc này
 
 1. Giải nén bản mới vào thư mục dự án, giữ nguyên `bin\36.1.0\`.
-2. Xóa các file cũ: `run.bat`, `ApkToolGui.java` (ở gốc), `server\pvtk_*.py`, `server\pvtk.db*`, `apk\pvtk.keystore`, `apk\PVTK_local.apk.idsig`.
+2. Xóa các file cũ: `run.bat`, `ApkToolGui.java` (ở gốc), `server\*_*.py`, `server\*.db*`, `apk\*.keystore`, `apk\*_local.apk.idsig`.
 3. Chuyển dữ liệu: `python server\server_live.py migrate`.
 4. Giải nén lại APK bằng giao diện (kết quả vào `data\decoded`). Nếu bạn đã có thư mục `data\decode` từ bản trước thì đổi tên thành `data\decoded` hoặc xóa đi giải nén lại. Cơ sở dữ liệu và keystore đã được đổi tên sẵn (`server\server.db`, `apk\server.keystore`).
-5. Biến môi trường đã đổi tên: `PVTK_IP`, `PVTK_PORT`, `PVTK_BOSS_HIEN`, `PVTK_LECH_DUONG` thành `SERVER_IP`, `SERVER_PORT`, `SERVER_BOSS_HIEN`, `SERVER_LECH_DUONG`.
-6. Giao diện lưu cấu hình ở nơi mới nên lần đầu cần nhập lại mật khẩu keystore (alias giữ nguyên là `pvtk`).
+5. Biến môi trường đã đổi tên: `*_IP`, `*_PORT`, `*_BOSS_HIEN`, `*_LECH_DUONG` thành `SERVER_IP`, `SERVER_PORT`, `SERVER_BOSS_HIEN`, `SERVER_LECH_DUONG`.
+6. Giao diện lưu cấu hình ở nơi mới nên lần đầu cần nhập lại mật khẩu keystore (alias giữ nguyên là `*`).

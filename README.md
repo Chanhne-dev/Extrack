@@ -84,14 +84,40 @@ Mặc định tự nhận IP LAN của máy và cổng 30000. IP này là địa
 ### 4.3. Bắt dữ liệu từ server chính và áp dụng vào server local NGAY
 
 ```
-python server\server_live.py live --list                 # xem số card mạng
-python server\server_live.py live --iface 5              # bắt trực tiếp + chạy server local; trên Windows tự TÁCH 2 cửa sổ console độc lập
-python server\server_live.py live --iface 5 --single     # chạy chung 1 cửa sổ
-python server\server_live.py live --iface 5 --no-serve   # chỉ bắt, không chạy server (đúng phần "server chính")
-python server\server_live.py live --follow capture.pcapng   # đọc file Wireshark đang ghi dở
-python server\server_live.py live --file capture.pcapng     # đọc 1 file có sẵn (đọc hết rồi dừng)
-python server\server_live.py live --file capture.pcapng --serve   # đọc xong chạy luôn server
+# xem List card mạng:
+python server\server_live.py live --list
 ```
+
+```
+# bắt file trực tiếp + chạy server local. Trên Windows tự TÁCH 2 cửa sổ console độc lập:
+python server\server_live.py live --iface 5
+```
+
+```
+# chạy chung 1 cửa sổ:
+python server\server_live.py live --iface 5 --single
+```
+
+```
+# chỉ bắt, không chạy server (đúng phần "server chính"):
+python server\server_live.py live --iface 5 --no-serve
+```
+
+```
+# đọc file Wireshark đang ghi dở:
+python server\server_live.py live --follow capture.pcapng
+```
+
+```
+# đọc 1 file có sẵn (đọc hết rồi dừng):
+python server\server_live.py live --file capture.pcapng
+```
+
+```
+# đọc xong chạy luôn server:
+python server\server_live.py live --file capture.pcapng --serve
+```
+
 
 - Mở game và **đăng nhập mới sau khi bắt đã chạy** (cần thấy gói đầu kết nối). Server game được tự nhận từ gói đầu tiên; file pcapng bắt giữa chừng vẫn đọc được.
 - Dữ liệu mới được ghi vào `data\server` rồi server local tự nạp lại trong khoảng 1 giây (dòng `[nạp nóng]`), không cần khởi động lại. Map hoặc NPC mới thì client vào lại map đó mới thấy.
@@ -104,9 +130,16 @@ Hai cửa sổ chạy độc lập: cửa sổ **server local** (log `logs\laste
 ### 4.4. Export dữ liệu từ file pcapng
 
 ```
-python server\server_live.py live --file capture.pcapng --no-serve --data-dir C:\ra\thu_muc   # chỉ lấy dữ liệu có cấu trúc
-python server\server_live.py dump capture.pcapng C:\ra\dump                                 # dump TOÀN BỘ gói
-python server\server_live.py npc data\server\npc\31184.bin > npc.json                       # xem / sửa NPC dạng JSON
+# chỉ lấy dữ liệu có cấu trúc
+python server\server_live.py live --file capture.pcapng --no-serve --data-dir C:\ra\thu_muc
+```
+```
+# dump TOÀN BỘ gói
+python server\server_live.py dump capture.pcapng C:\ra\dump
+```
+```
+# xem / sửa NPC dạng JSON
+python server\server_live.py npc data\server\npc\31184.bin > npc.json
 ```
 
 `dump` ghi: `packets\` (mỗi gói một file), `index.jsonl`, `blobs\` (khối GZIP đã giải nén), `summary.txt`, kèm các thư mục dữ liệu ở mục 5.
@@ -115,8 +148,14 @@ python server\server_live.py npc data\server\npc\31184.bin > npc.json           
 
 ```
 python server\server_live.py db accounts
+```
+```
 python server\server_live.py db actors
+```
+```
 python server\server_live.py db passwd <tài khoản> <mật khẩu mới>
+```
+```
 python server\server_live.py db backup D:\sao_luu.db
 ```
 
@@ -127,9 +166,17 @@ Xem đủ lệnh: `python server\server_live.py db --help`.
 APK build + ký luôn được ghi vào `apk\` (tên mặc định `apk\server_local.apk`; nếu ô "APK đã ký" chỉ có tên file thì cũng vào `apk\`). File build ở chỗ cũ như `data\PVTK_local.apk` được `migrate` chuyển sang `apk\server_local.apk`.
 
 ```
-python server\server_live.py migrate --dry          # xem trước
-python server\server_live.py migrate                # chuyển data\PVTK_local.apk, keystore, APK gốc cũ vào apk\; chép App\decoded\unknown -> data\server (không ghi đè file đã có)
-python server\server_live.py migrate --move         # dữ liệu server: chuyển thay vì chép
+# xem trước
+python server\server_live.py migrate --dry
+```
+```
+# chuyển data\PVTK_local.apk, keystore, APK gốc cũ vào apk\
+# chép App\decoded\unknown -> data\server (không ghi đè file đã có)
+python server\server_live.py migrate
+```
+```
+# dữ liệu server: chuyển thay vì chép
+python server\server_live.py migrate --move
 ```
 
 ## 5. Dữ liệu trong `data\server` (file được export)

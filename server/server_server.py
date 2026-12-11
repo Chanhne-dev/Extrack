@@ -1,3 +1,4 @@
+# Lưu ý: nội dung chỉ chạy local không public ra web.
 """
 server_server.py - MODULE CON (không chạy riêng; chạy qua: python server_live.py serve | live).
 Server game local: đăng nhập -> danh sách khu vực -> chọn line -> nhân vật -> vào game (map, NPC, nhóm quái, ảnh map),

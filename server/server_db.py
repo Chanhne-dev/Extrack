@@ -1,3 +1,4 @@
+# Lưu ý: nội dung chỉ chạy local không public ra web.
 """
 Kho dữ liệu: đường dẫn thư mục + SQLite lưu dữ liệu người chơi THEO TÀI KHOẢN. KHÔNG chạy riêng - được server_live.py gọi.
 
@@ -14,7 +15,7 @@ ROOT = os.path.dirname(HERE)                               # <gốc>
 DATA_DIR = os.path.join(ROOT, "data")                      # apktool_3.0.3.jar, server/, decoded/
 ASSET_DIR = os.path.join(DATA_DIR, "server")               # dữ liệu server: map/ npc/ mapimg/ sprite/ mission/ world/ battle/ replay/ anires/
 DECODE_DIR = os.path.join(DATA_DIR, "decoded")             # APK giải nén
-APK_DIR = os.path.join(ROOT, "apk")                        # APK gốc (PVTK_1_Android_v37.apk), APK sau khi build + keystore
+APK_DIR = os.path.join(ROOT, "apk")                        # APK gốc (server_1_Android_v37.apk), APK sau khi build + keystore
 DB_PATH = os.path.join(HERE, "server.db")                  # CSDL người chơi
 
 CLI_HELP = """Quản trị CSDL:

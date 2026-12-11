@@ -1,3 +1,4 @@
+# Lưu ý: nội dung chỉ chạy local không public ra web.
 """
 server_capture.py - MODULE CON (không chạy riêng; chạy qua: python server_live.py live | dump).
 Bắt gói TCP (tshark / file pcapng / Wireshark đang ghi / stdin), ghép luồng, tách khung gói PVTK, tự nhận server game,

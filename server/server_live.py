@@ -1,3 +1,4 @@
+# Lưu ý: nội dung chỉ chạy local không public ra web.
 """
 server_live.py - FILE DUY NHẤT ĐƯỢC CHẠY của dự án. Mọi file khác trong server/ là module con, không chạy riêng.
 
@@ -283,7 +284,7 @@ def cmd_gui(a):
         r = subprocess.run([javac, "-encoding", "UTF-8", "-d", GUI_DIR, src])
         if r.returncode != 0: sys.exit("biên dịch lỗi")
     for need, hint in ((os.path.join(DATA, "apktool_3.0.3.jar"), "chép apktool_3.0.3.jar vào data\\"),
-                       (os.path.join(APK_DIR, "PVTK_1_Android_v37.apk"), "chép APK gốc PVTK_1_Android_v37.apk vào apk\\")):
+                       (os.path.join(APK_DIR, "server_1_Android_v37.apk"), "chép APK gốc server_1_Android_v37.apk vào apk\\")):
         if not os.path.isfile(need): print(f"[!] thiếu {need}  ->  {hint}")
     java = shutil.which("javaw") if os.name == "nt" else None
     java = java or shutil.which("java")
@@ -297,12 +298,12 @@ def migrate_apk_files(dry):
     """APK build ra / keystore / APK gốc nằm ở chỗ cũ (data\\, App\\) -> chuyển vào apk\\ (không ghi đè file đã có)."""
     moves = []
     for base in (DATA, os.path.join(ROOT, "App")):
-        moves += [(os.path.join(base, "PVTK_local.apk"), os.path.join(APK_DIR, "server_local.apk")),
-                  (os.path.join(base, "PVTK_local.apk.idsig"), os.path.join(APK_DIR, "server_local.apk.idsig")),
+        moves += [(os.path.join(base, "server_local.apk"), os.path.join(APK_DIR, "server_local.apk")),
+                  (os.path.join(base, "server_local.apk.idsig"), os.path.join(APK_DIR, "server_local.apk.idsig")),
                   (os.path.join(base, "server_local.apk"), os.path.join(APK_DIR, "server_local.apk")),
-                  (os.path.join(base, "pvtk.keystore"), os.path.join(APK_DIR, "server.keystore")),
                   (os.path.join(base, "server.keystore"), os.path.join(APK_DIR, "server.keystore")),
-                  (os.path.join(base, "PVTK_1_Android_v37.apk"), os.path.join(APK_DIR, "PVTK_1_Android_v37.apk"))]
+                  (os.path.join(base, "server.keystore"), os.path.join(APK_DIR, "server.keystore")),
+                  (os.path.join(base, "server_1_Android_v37.apk"), os.path.join(APK_DIR, "server_1_Android_v37.apk"))]
     n = 0
     for src, dst in moves:
         if not os.path.isfile(src): continue
@@ -339,7 +340,7 @@ def cmd_paths(a):
     rows = (("Gốc dự án", ROOT), ("Mã nguồn + CSDL", HERE), ("CSDL người chơi", DB_FILE), ("Log (laster_local.log, laster_server.log)", LOG_DIR), ("Dữ liệu (data)", DATA),
             ("Dữ liệu server (map, npc, ...)", ASSET), ("APK giải nén", DECODE), ("APK gốc + APK build ra", APK_DIR),
             ("ApkToolGui.java", GUI_DIR), ("apksigner", os.path.join(ROOT, "bin", "36.1.0", "apksigner.bat")),
-            ("APK gốc", os.path.join(APK_DIR, "PVTK_1_Android_v37.apk")), ("apktool", os.path.join(DATA, "apktool_3.0.3.jar")))
+            ("APK gốc", os.path.join(APK_DIR, "server_1_Android_v37.apk")), ("apktool", os.path.join(DATA, "apktool_3.0.3.jar")))
     for name, p in rows:
         print(f"{name:34} {'[có]  ' if os.path.exists(p) else '[thiếu]'} {p}")
     print(f"{'tshark':34} {'[có]  ' if find_tshark() else '[thiếu]'} {find_tshark() or '(cài Wireshark, tick TShark)'}")

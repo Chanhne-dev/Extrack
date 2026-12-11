@@ -1,3 +1,4 @@
+# Lưu ý: nội dung chỉ chạy local không public ra web.
 """
 Giao thức + mã hóa dữ liệu game (KHÔNG chạy riêng - được server_live.py gọi).
 Khung gói [2B tổng độ dài gồm 4B header][2B type][payload], big-endian; string = 3B độ dài + UTF-16BE; bytes = 3B độ dài + dữ liệu.

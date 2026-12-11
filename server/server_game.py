@@ -1,3 +1,4 @@
+# Lưu ý: nội dung chỉ chạy local không public ra web.
 """
 Logic gameplay: nhiệm vụ (nhận / trả / hủy, khối trạng thái, danh sách đang làm, thưởng) và đánh quái cục bộ (nhóm quái, kết quả 12502).
 KHÔNG chạy riêng - được server_live.py gọi.

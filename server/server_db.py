@@ -32,7 +32,7 @@ USERNAME_MAX = 32
 PASSWORD_MAX = 64
 PBKDF2_ITER = 100_000
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2          # 2: thêm cột bag, skills (túi đồ, kỹ năng) vào actors
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts(
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -62,6 +62,8 @@ CREATE TABLE IF NOT EXISTS actors(
   gx         INTEGER NOT NULL,
   gy         INTEGER NOT NULL,
   stats      TEXT    NOT NULL DEFAULT '{}',
+  bag        BLOB,
+  skills     BLOB,
   delete_at  REAL,
   created_at INTEGER NOT NULL,
   last_enter INTEGER
@@ -87,7 +89,14 @@ ERRORS = {
     "name_taken":   "Tên nhân vật đã có người dùng",
     "name_short":   "Tên quá ngắn",
     "too_many":     "Tài khoản đã đủ số nhân vật tối đa",
+    "no_points":    "Không đủ điểm thuộc tính",
+    "bad_attr":     "Thuộc tính không hợp lệ",
+    "no_actor":     "Nhân vật không tồn tại",
 }
+
+# Loại thuộc tính trong gói cộng điểm 11003 (theo Player.addValue): 6 sức mạnh, 7 thể lực, 8 nhanh nhẹn, 9 trí tuệ, 10 trí huệ.
+# Điểm chưa dùng nằm ở thuộc tính 4 (cp). Tên khóa là tên trong PLAYER_DEFAULTS / JSON stats.
+ATTRIBUTE_FIELDS = {6: "str_", 7: "con", 8: "agi", 9: "ilt", 10: "wis"}
 
 
 def _hash(password, salt, iters):
@@ -113,7 +122,11 @@ class Database:
             self.db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         elif ver > SCHEMA_VERSION:
             raise RuntimeError(f"{self.path} do phiên bản mới hơn tạo ra (user_version={ver})")
-        # ver < SCHEMA_VERSION: chỗ để thêm các bước nâng cấp schema về sau
+        if 0 < ver < 2:                                     # nâng cấp 1 -> 2: thêm chỗ lưu túi đồ và kỹ năng
+            self.db.execute("ALTER TABLE actors ADD COLUMN bag BLOB")
+            self.db.execute("ALTER TABLE actors ADD COLUMN skills BLOB")
+        if ver != SCHEMA_VERSION:
+            self.db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
     def close(self):
         with self.lock: self.db.close()
@@ -253,6 +266,39 @@ class Database:
             self.db.execute("UPDATE actors SET stats=? WHERE id=?", (json.dumps(cur, ensure_ascii=False), actor_id))
             if level is not None: self.db.execute("UPDATE actors SET level=? WHERE id=?", (level, actor_id))
             return True
+
+    def add_attributes(self, actor_id, changes):
+        """Cộng điểm thuộc tính (gói 11003). changes: {loại thuộc tính (6..10): số điểm > 0}. NGUYÊN TỬ: đủ điểm mới trừ + cộng.
+        Trả (True, stats đầy đủ đã gộp mặc định) hoặc (False, mã_lỗi trong ERRORS)."""
+        from server_proto import PLAYER_DEFAULTS
+        with self.lock:
+            row = self.db.execute("SELECT stats FROM actors WHERE id=?", (actor_id,)).fetchone()
+            if row is None: return False, "no_actor"
+            st = json.loads(row["stats"] or "{}")
+            cur = {**PLAYER_DEFAULTS, **st}
+            total = 0
+            for t, v in changes.items():
+                if t not in ATTRIBUTE_FIELDS or v <= 0: return False, "bad_attr"
+                total += v
+            if total <= 0: return False, "bad_attr"
+            if total > cur["cp"]: return False, "no_points"
+            for t, v in changes.items():
+                f = ATTRIBUTE_FIELDS[t]
+                st[f] = min(32767, cur[f] + v)
+            st["cp"] = cur["cp"] - total
+            self.db.execute("UPDATE actors SET stats=? WHERE id=?", (json.dumps(st, ensure_ascii=False), actor_id))
+            return True, {**PLAYER_DEFAULTS, **st}
+
+    def get_inventory(self, actor_id):
+        """(bag, skills): mỗi khối là bytes nguyên xi như gói vào game gửi (gồm cả short số lượng ở đầu), hoặc None nếu chưa lưu."""
+        with self.lock:
+            row = self.db.execute("SELECT bag, skills FROM actors WHERE id=?", (actor_id,)).fetchone()
+            return (None, None) if row is None else (row["bag"], row["skills"])
+
+    def set_inventory(self, actor_id, bag=None, skills=None):
+        with self.lock:
+            if bag is not None: self.db.execute("UPDATE actors SET bag=? WHERE id=?", (sqlite3.Binary(bag), actor_id))
+            if skills is not None: self.db.execute("UPDATE actors SET skills=? WHERE id=?", (sqlite3.Binary(skills), actor_id))
 
     def apply_reward(self, actor_id, rw):
         """Cộng phần thưởng nhiệm vụ (kết quả của server_game.parse_mission_reward) vào chỉ số đã lưu, NGUYÊN TỬ.

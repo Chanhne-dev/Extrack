@@ -20,8 +20,8 @@ import socket, threading, itertools, json, struct
 from server_proto import (Msg, read_msg, put_player, write_world_blocks, patch_npc_blob,
                           BLOCK_NPC, BLOCK_MGROUP, BLOCK_MONSTER, BLOCK_MAPIMG)
 from server_game import (MissionStore, replay_lookup, status_bitmap, parse_mission_reward, load_mission_defs,
-                         put_mission_list, BattleStore, parse_battle_reward, group_id_of_request)
-from server_db import Database, ERRORS
+                         put_mission_list, BattleStore, parse_battle_reward, group_id_of_request, load_starter_inventory)
+from server_db import Database, ERRORS, ATTRIBUTE_FIELDS
 
 import os, re
 HERE = os.path.dirname(os.path.abspath(__file__))           # thư mục server/ (mã nguồn + server.db)
@@ -190,7 +190,9 @@ def on_create_actor(m):                            # 10002
     if a is None:
         print(f"   tạo nhân vật thất bại {name!r}: {ERRORS.get(err, err)}")
         return Msg(10002).put_byte(-8).put_string("Tạo nhân vật thất bại:" + ERRORS.get(err, err))
-    print(f"   [csdl] tạo nhân vật #{a['id']} {a['name']!r} cho tài khoản {aid}")
+    bag0, skills0 = STARTER_INVENTORY                           # bộ đồ + kỹ năng ban đầu (bắt từ nhân vật mới của server chính)
+    DB.set_inventory(a["id"], bag=bag0, skills=skills0)
+    print(f"   [csdl] tạo nhân vật #{a['id']} {a['name']!r} cho tài khoản {aid} (túi đồ {len(bag0)}B, kỹ năng {len(skills0)}B)")
     r = Msg(10002).put_byte(0); put_actor(r, a)
     return r
 
@@ -271,8 +273,14 @@ def write_blocks(r, actor, flag):
     if flag & BLOCK_MISSION:                       # nhiệm vụ ĐANG LÀM (lấy từ CSDL qua M().active) để client có lại sau khi vào game
         missing = put_mission_list(r, M().active, MISSION_DEFS)
         if missing: print(f"   [!] thiếu định nghĩa nhiệm vụ {missing} (chưa bắt 14501 của chúng) -> client sẽ không thấy")
-    if flag & BLOCK_BAG:            r.put_short(0) # 0 vật phẩm
-    if flag & BLOCK_SKILL:          r.put_short(0) # 0 kỹ năng (người chơi)
+    if flag & (BLOCK_BAG | BLOCK_SKILL):
+        bag, skills = DB.get_inventory(actor["id"])             # đã lưu trong CSDL; nhân vật cũ chưa có -> bộ đồ ban đầu
+        if bag is None or skills is None:
+            bag0, skills0 = STARTER_INVENTORY
+            bag, skills = bag if bag is not None else bag0, skills if skills is not None else skills0
+            DB.set_inventory(actor["id"], bag=bag, skills=skills)
+        if flag & BLOCK_BAG:        r.buf += bag               # short n + n vật phẩm (khối nguyên xi như server chính gửi)
+        if flag & BLOCK_SKILL:      r.buf += skills            # short n + n kỹ năng
     if flag & BLOCK_MAP:
         # bản đồ (GZIP nguyên xi), tên map, lời nhắc nhảy map, thời tiết
         st = S()
@@ -518,6 +526,29 @@ def on_get_sprite(m):                              # 10520: byte n + n short idS
     print(f"   SPRITE ghép {len(chosen)} gói: " + ", ".join(x["name"][:40] for x in chosen))
     return [Msg(10520, x["payload"]) for x in chosen]
 
+STARTER_INVENTORY = load_starter_inventory(ASSET_DIR)      # (túi đồ, kỹ năng) của nhân vật mới: data/server/player/bag.bin, skills.bin
+
+def on_attribute_add(m):                           # 11003: cộng điểm thuộc tính. Yêu cầu: byte n + n * (short loại, int số điểm)
+    aid = getattr(ctx, "actor_id", None)
+    n = m.get_byte()
+    changes = {}
+    for _ in range(n):
+        t, v = m.get_short(), m.get_int()
+        changes[t] = changes.get(t, 0) + v
+    if not aid: return Msg(11003).put_byte(1).put_string(ERRORS["no_actor"])
+    ok, res = DB.add_attributes(aid, changes)
+    if not ok:
+        print(f"   [csdl] cộng điểm thuộc tính thất bại {changes}: {ERRORS.get(res, res)}")
+        return Msg(11003).put_byte(1).put_string(ERRORS.get(res, res))
+    st = res
+    names = {6: "sức mạnh", 7: "thể lực", 8: "nhanh nhẹn", 9: "trí tuệ", 10: "trí huệ"}
+    print("   [csdl] cộng điểm: " + ", ".join(f"{names.get(t, t)} +{v}" for t, v in changes.items()) + f" | còn {st['cp']} điểm")
+    # Trả lời (MsgHandler.processAttributeAddMsg): byte 0, short điểm còn lại, int hp, int mp, 5 short thuộc tính, 3 int tiền, int điểm chiến đấu
+    r = Msg(11003).put_byte(0).put_short(st["cp"]).put_int(st["hp"]).put_int(st["mp"])
+    for f in ("str_", "con", "agi", "ilt", "wis"): r.put_short(st[f])
+    r.put_int(st["money1"]).put_int(st["money2"]).put_int(st["money3"]).put_int(st["combatPoint"])
+    return r
+
 def on_battle_result(m):                           # 12502: kết quả trận đánh cục bộ (client tự mô phỏng) -> thưởng, lưu CSDL
     gid = group_id_of_request(bytes(m.buf))
     data = BATTLE.replies.get(gid)
@@ -547,7 +578,7 @@ def on_mission_deliver(m):                         # 14503: trả nhiệm vụ -
     return r
 
 HANDLERS = {14501: lambda m: M().on_get_data(m), 14502: lambda m: M().on_accept(m),
-            12502: on_battle_result, 14503: on_mission_deliver, 14504: lambda m: M().on_abandon(m),
+            12502: on_battle_result, 11003: on_attribute_add, 14503: on_mission_deliver, 14504: lambda m: M().on_abandon(m),
             5001: on_register, 10504: on_player_move,
             10520: on_get_sprite, 10506: on_change_map, 10003: on_delete_actor, 10004: on_cancel_delete_actor, 10534: on_get_ani_resource, 10536: on_get_image, 10505: on_other_move, 10535: on_pet_resource_id, 2: on_enter,
             10503: on_world_data, 5000: on_check_edition, 5002: on_user_login, 5007: on_area_list,
@@ -564,13 +595,14 @@ try: _reload["m"] = os.path.getmtime(RELOAD_FLAG)
 except OSError: pass
 
 def reload_assets():
-    global _ids, MAP_META_ALL, BATTLE, MISSION_DEFS, MISSIONS_BASE, SPRITE_LIB
+    global _ids, MAP_META_ALL, BATTLE, MISSION_DEFS, MISSIONS_BASE, SPRITE_LIB, STARTER_INVENTORY
     before = (len(_ids), len(BATTLE.world), len(BATTLE.replies), len(SPRITE_LIB))
     _ids = list_map_ids(); MAP_META_ALL = scan_map_meta()
     BATTLE = BattleStore(ASSET_DIR)
     MISSION_DEFS = load_mission_defs(os.path.join(ASSET_DIR, "mission"))
     MISSIONS_BASE = MissionStore(os.path.join(ASSET_DIR, "mission"))
     SPRITE_LIB = _load_sprite_lib()
+    STARTER_INVENTORY = load_starter_inventory(ASSET_DIR)
     RELOAD_GEN[0] += 1
     after = (len(_ids), len(BATTLE.world), len(BATTLE.replies), len(SPRITE_LIB))
     print(f"   [nạp nóng] đã nạp lại dữ liệu mới: map {before[0]}->{after[0]}, nhóm quái {before[1]}->{after[1]}, "

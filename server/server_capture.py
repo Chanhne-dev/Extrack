@@ -21,7 +21,7 @@ import threading
 import time
 from collections import defaultdict, deque
 
-from server_game import (split_world_blocks, parse_groups, group_id_of_request, parse_battle_reward, make_token)
+from server_game import (split_world_blocks, parse_groups, group_id_of_request, parse_battle_reward, make_token, split_inventory)
 
 DEFAULT_SERVER_IPS = ()                              # để trống: TỰ NHẬN server từ gói đầu của kết nối (type 5000 hoặc 1)
 FIRST_TYPES = (5000, 1)                              # gói đầu tiên client gửi: kiểm tra phiên bản (đăng nhập) / vào server game
@@ -397,6 +397,7 @@ class Applier:
                     self.write(f"world/{r[0]}.bin", r[1])
             else:
                 self.sync_progress(pl)
+                self.starter_kit(pl)
         elif typ == 10506 and len(pl) > 12:
             self.map_change(pl)
         elif typ == 10536:
@@ -481,6 +482,16 @@ class Applier:
         if ok and typ == 14502: self.active.add(mid); self.report_progress(f"nhận nhiệm vụ {mid}")
         elif ok and typ == 14503: self.active.discard(mid); self.done.add(mid); self.report_progress(f"trả xong nhiệm vụ {mid}")
         elif ok and typ == 14504: self.active.discard(mid); self.report_progress(f"hủy nhiệm vụ {mid}")
+
+    def starter_kit(self, pl):
+        """Túi đồ + kỹ năng trong gói vào game -> player/bag.bin, skills.bin. Chỉ nhân vật CHƯA hoàn thành nhiệm vụ nào mới được coi là bộ đồ
+        ban đầu của nhân vật mới (server local gán cho nhân vật tạo mới); nhân vật khác ghi tham khảo vào player/bag_<số nhiệm vụ xong>.bin."""
+        inv = split_inventory(pl)
+        if not inv: return
+        bag, skills = inv
+        tag = "" if not self.done and not self.active else f"_{len(self.done)}xong"
+        self.write(f"player/bag{tag}.bin", bag)
+        self.write(f"player/skills{tag}.bin", skills)
 
     def report_progress(self, what):
         self.timeline.append((what, sorted(self.done), sorted(self.active)))

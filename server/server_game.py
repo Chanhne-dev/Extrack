@@ -319,5 +319,68 @@ class BattleStore:
         print(f"   [trận đánh] {len(self.world)} map có nhóm quái, {len(self.replies)} nhóm có kết quả: {sorted(self.replies)}")
 
 
+# ====================================================================== 3) TÚI ĐỒ + KỸ NĂNG (khối bit 16 và 32 của gói vào game)
+def _rd_str(b, p):
+    n = int.from_bytes(b[p:p + 3], "big")
+    return b[p + 3:p + 3 + 2 * n].decode("utf-16-be", "replace"), p + 3 + 2 * n
+
+
+def _skip_skill(b, p):
+    """Skill.fromBaseBytes + byte addLevel của người chơi. Trả vị trí sau kỹ năng."""
+    p += 2 + 1                                   # short id, byte level
+    _, p = _rd_str(b, p)                         # tên
+    t = b[p]; p += 1                             # loại
+    _, p = _rd_str(b, p)                         # mô tả
+    p += 1 + 3 * 3                               # skillWeapon, 3 x (byte power, short powerValue)
+    if t != 1:
+        p += 4 + 4 + (1 + 2 + 2 + 1 + 3)         # atkType/area/round/atk_time, useMP+useHP, anime1-3/position/statusBit1-3
+    return p + 1 + 1                             # isLearnByBook, addLevel
+
+
+def parse_skill_block(b, p, end):
+    """Khối kỹ năng: short n + n kỹ năng. Trả vị trí cuối nếu khối kết thúc ĐÚNG tại end, ngược lại None."""
+    try:
+        n = struct.unpack(">h", b[p:p + 2])[0]; p += 2
+        if not 0 <= n <= 300: return None
+        for _ in range(n):
+            p = _skip_skill(b, p)
+            if p > end: return None
+        return p if p == end else None
+    except Exception:
+        return None
+
+
+def split_inventory(enter_payload):
+    """Từ gói vào game thật (type 2): tách (bag, skills). Mỗi khối là bytes nguyên xi, gồm cả short số lượng ở đầu.
+    Túi đồ: short n + n * Item.fromBytes (chưa có lớp Item nên chỉ giữ nguyên khối). Ranh giới túi / kỹ năng tìm bằng cách thử các
+    vị trí sao cho khối kỹ năng (định dạng đã biết) kết thúc đúng ở đầu khối bản đồ. Trả None nếu không tách được."""
+    pl = enter_payload
+    i = pl.find(b"\x00\x01\xf4", 100, 700)                  # khối trạng thái nhiệm vụ 500 byte
+    g = pl.find(b"\x1f\x8b\x08", i + 503) if i >= 0 else -1
+    if i < 0 or g < 3: return None
+    end = g - 3                                              # khối bản đồ bắt đầu bằng 3 byte độ dài rồi GZIP
+    pos = i + 503
+    try:
+        for _ in range(pl[pos]):                             # danh sách nhiệm vụ đang làm
+            pos += 1
+            pos += 3 + int.from_bytes(pl[pos:pos + 3], "big")
+        pos += 1
+    except Exception:
+        return None
+    for q in range(pos + 2, end - 1):
+        if parse_skill_block(pl, q, end) is not None:
+            return pl[pos:q], pl[q:end]
+    return None
+
+
+def load_starter_inventory(asset_dir):
+    """Bộ đồ ban đầu của nhân vật mới (bắt từ gói vào game của nhân vật mới): data/server/player/bag.bin, skills.bin."""
+    out = []
+    for name, default in (("bag.bin", b"\x00\x00"), ("skills.bin", b"\x00\x00")):
+        p = os.path.join(asset_dir, "player", name)
+        out.append(open(p, "rb").read() if os.path.isfile(p) else default)
+    return tuple(out)
+
+
 if __name__ == "__main__":
     raise SystemExit("Không chạy file này riêng. Chạy: python server_live.py <lệnh>   (xem README.md)")

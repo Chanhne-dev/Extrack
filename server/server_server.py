@@ -16,7 +16,7 @@ Dữ liệu bắt từ server chính (python server_live.py live ...) nằm tron
 if __name__ == "__main__":
     raise SystemExit("File này là module con, không chạy riêng. Chạy: python server_live.py <lệnh>   (xem README.md)")
 
-import socket, threading, itertools, json, struct
+import socket, threading, itertools, json, struct, hashlib
 
 from server_proto import (Msg, read_msg, put_player, write_world_blocks, patch_npc_blob,
                           BLOCK_NPC, BLOCK_MGROUP, BLOCK_MONSTER, BLOCK_MAPIMG)
@@ -39,7 +39,9 @@ def list_map_ids():
 def load_map_bytes(map_id):
     path = os.path.join(ASSET_DIR, "map", f"{map_id}.m")
     if os.path.isfile(path):
-        return open(path, "rb").read()
+        data = open(path, "rb").read()
+        print(f"   [gửi] map/{map_id}.m sha256={hashlib.sha256(data).hexdigest()[:16]} ({len(data)}B)")
+        return data
     print(f"   [!] không có file map {path} -> gửi bản đồ rỗng")
     return b""
 
@@ -58,9 +60,14 @@ BOSS_LUON_HIEN = os.environ.get("SERVER_BOSS_HIEN", "0") == "1"
 _NPC_LOGGED = set()
 
 def load_npc_raw(map_id):
+    ov = _override().get("npc")
+    if isinstance(ov, int):
+        print(f"   [phát thử] dùng NPC của npc/{ov}.bin thay cho npc/{map_id}.bin")
+        map_id = ov
     p = os.path.join(ASSET_DIR, "npc", f"{map_id}.bin")
     if not os.path.isfile(p): return None
     raw = open(p, "rb").read()
+    print(f"   [gửi] npc/{map_id}.bin sha256={hashlib.sha256(raw).hexdigest()[:16]} ({len(raw)}B)")
     if BOSS_LUON_HIEN:
         try:
             raw, changed = patch_npc_blob(raw)
@@ -87,7 +94,7 @@ _session = itertools.count(1000)
 
 # ---- Cơ sở dữ liệu (SQLite): tài khoản, nhân vật, vị trí, tiến độ nhiệm vụ -> xem server_db.py
 import time, copy
-DB_PATH = os.path.join(HERE, "server.db")
+DB_PATH = os.environ.get("SERVER_DB") or os.path.join(HERE, "server.db")      # SERVER_DB: dùng CSDL khác (kiểm chứng dùng CSDL tạm)
 AUTO_REGISTER = True              # đăng nhập bằng tên CHƯA có = tự tạo tài khoản (tiện cho server riêng; đặt False để chỉ cho phép màn hình Đăng ký)
 MAX_ACTORS_PER_ACCOUNT = 5        # 0 = không giới hạn. Con số này là mặc định của mình, chưa kiểm chứng với server thật
 POSITION_SAVE_INTERVAL = 5.0      # giây: tối thiểu giữa hai lần ghi vị trí (client báo vị trí mỗi ~5 giây)
@@ -240,8 +247,24 @@ def use_map(map_id, gx=None, gy=None, st=None):
     st.weather = st.meta.get("weather", 0)
 
 _warned_start_map = False
+OVERRIDE_PATH = os.environ.get("SERVER_OVERRIDE") or os.path.join(ASSET_DIR, ".override.json")
+
+def _override():
+    """Phát thử (ApkToolGui > Kiểm tra dữ liệu, hoặc server_live.py play): file JSON {"map": id, "npc": id, "world": id}.
+    map = bản đồ nhân vật vào; npc / world = id file NPC / nhóm quái gửi thay cho mặc định. Đọc mỗi lần để áp dụng ngay."""
+    try:
+        with open(OVERRIDE_PATH, encoding="utf-8") as f:
+            ov = json.load(f)
+        return ov if isinstance(ov, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
 def default_start_map():
     global _warned_start_map
+    ov = _override().get("map")
+    if isinstance(ov, int) and os.path.isfile(os.path.join(ASSET_DIR, "map", f"{ov}.m")):
+        print(f"   [phát thử] vào map {ov} (ghi đè map khởi đầu {START_MAP_ID})")
+        return ov
     if START_MAP_ID is not None and START_MAP_ID in _ids: return START_MAP_ID
     if START_MAP_ID is not None and not _warned_start_map:      # chỉ cảnh báo MỘT lần
         _warned_start_map = True
@@ -297,7 +320,11 @@ def on_enter(m):                                   # 2: vào game bằng nhân v
         print(f"   [!] VÀO GAME actor={actor_id}: không thuộc tài khoản {aid}")
         return Msg(2).put_byte(1).put_string("Nhân vật không tồn tại hoặc không thuộc tài khoản này")   # byte != 0 (khác -13) + string
     saved = row["map_id"]
-    if saved in _ids or saved in MAP_META_ALL:     # map đã lưu còn dữ liệu -> về đúng chỗ cũ, ngược lại về map khởi đầu
+    ov_map = _override().get("map")
+    if isinstance(ov_map, int) and os.path.isfile(os.path.join(ASSET_DIR, "map", f"{ov_map}.m")):
+        print(f"   [phát thử] vào map {ov_map} (ghi đè map đã lưu {saved})")
+        use_map(ov_map)                            # phát thử: luôn vào map được chọn, ô vào mặc định của map đó
+    elif saved in _ids or saved in MAP_META_ALL:     # map đã lưu còn dữ liệu -> về đúng chỗ cũ, ngược lại về map khởi đầu
         use_map(saved, row["gx"], row["gy"])
     else:
         print(f"   [!] map đã lưu {saved} không còn dữ liệu -> về map khởi đầu")
@@ -331,7 +358,10 @@ def on_world_data(m):                              # 10503: client xin dữ li�
     print(f"   DỮ LIỆU THẾ GIỚI map={map_id} client xin={flag:#x} server gửi={send:#x} ảnh map={imgs}")
     r = Msg(10503).put_byte(0)                     # result 0
     st = S(); put_map_id(r); r.put_byte(st.gx).put_byte(st.gy).put_int(send)
-    mons = BATTLE.world.get(st.id)
+    wid = _override().get("world")
+    if isinstance(wid, int): print(f"   [phát thử] dùng nhóm quái của world/{wid}.bin thay cho world/{st.id}.bin")
+    mons = BATTLE.world.get(wid if isinstance(wid, int) else st.id)
+    if mons: print(f"   [gửi] world/{wid if isinstance(wid, int) else st.id}.bin sha256={hashlib.sha256(mons).hexdigest()[:16]} ({len(mons)}B)")
     if mons and (send & BLOCK_MGROUP) and (send & BLOCK_MONSTER):
         # Nhóm quái + quái thật đã bắt: client cần chúng để tự mô phỏng trận đánh (GameWorld.toBattle). Thiếu thì không đánh được.
         write_world_blocks(r, send & ~(BLOCK_MGROUP | BLOCK_MONSTER | BLOCK_MAPIMG), npcs=MAP_NPCS.get(st.id, []),

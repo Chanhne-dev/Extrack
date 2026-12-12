@@ -16,16 +16,19 @@ hs_err_pid*
 __pycache__/
 
 # Dữ liệu cục bộ (không đưa lên git)
-# data/*
-# !data/server/
-# data/server/*
+data/*
+!data/server/
+data/server/*
 !data/server/.gitkeep
 !data/decoded/
 data/decoded/*
 !data/decoded/.gitkeep
 logs/
-
+server/server.db
+server/server.db-*
+apk/*.apk
 apk/*.idsig
 apk/*.keystore
 
-bin/36.1.0/*
+36.1.0*
+web*

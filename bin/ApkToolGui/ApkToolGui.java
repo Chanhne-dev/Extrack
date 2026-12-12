@@ -8,6 +8,10 @@ import java.util.List;
 import java.util.stream.Stream;
 import java.util.prefs.Preferences;
 import javax.swing.text.*;
+import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.DefaultTableModel;
+import javax.swing.table.TableRowSorter;
+import javax.swing.event.ListSelectionEvent;
 import javax.swing.plaf.FontUIResource;
 
 /**
@@ -17,11 +21,14 @@ import javax.swing.plaf.FontUIResource;
  *     [Server chính]  python server\\server_live.py live --iface N --no-serve   (bắt gói Wireshark/tshark, áp dụng dữ liệu vào data\\server)
  *   Hai bên chạy thành 2 tiến trình riêng; server local tự nạp nóng dữ liệu mới do server chính bắt được. Mỗi bên ghi log vào
  *   logs\\laster_local.log / logs\\laster_server.log (lần chạy mới nén log cũ thành .gz).
+ * Tab "Kiểm tra dữ liệu": quét toàn bộ data\\server (map, npc, world, battle, sprite, ...), kiểm tra từng file, tính SHA-256, nhóm các file
+ *   có CÙNG nội dung (vd các bản sao của 1 map), so sánh 2 file từng byte, chọn file để server local PHÁT THỬ ở lần vào game tiếp theo,
+ *   và kiểm chứng server local gửi đúng từng byte của file (server_live.py verify / compare / play).
  * Cỡ chữ (góc phải thanh menu) áp dụng cho toàn bộ ứng dụng.
  * Cách mở: python server\\server_live.py gui   (tự biên dịch file này vào bin\\ApkToolGui rồi mở)
  *
  * Bố cục thư mục (gốc dự án = -Dserver.root, mặc định thư mục hiện tại):
- *   apk\\PVTK_1_Android_v37.apk    APK gốc          apk\\server_local.apk      APK đã build + ký
+ *   apk\\server_1_Android_v37.apk    APK gốc          apk\\server_local.apk      APK đã build + ký
  *   apk\\server.keystore          keystore         data\\apktool_3.0.3.jar     apktool
  *   data\\decoded\\               APK đã giải nén   data\\server\\            dữ liệu server (không bị xóa khi giải nén lại)
  *   bin\\36.1.0\\apksigner.bat    công cụ ký       bin\\ApkToolGui\\          file này + .class
@@ -33,7 +40,7 @@ public class ApkToolGui extends JFrame {
 
     private final JTextField tfWork = new JTextField(ROOT.toString());
     private final JTextField tfApktool = new JTextField("data\\apktool_3.0.3.jar");
-    private final JTextField tfApk = new JTextField("apk\\PVTK_1_Android_v37.apk");
+    private final JTextField tfApk = new JTextField("apk\\server_1_Android_v37.apk");
     private final JTextField tfSmali = new JTextField("smali\\com\\hz\\main\\MsgHandler.smali");
     private final JTextField tfOldIp = new JTextField("123.30.142.219");
     private final JTextField tfNewIp = new JTextField("192.168.1.77");
@@ -178,6 +185,7 @@ public class ApkToolGui extends JFrame {
         JTabbedPane tabs = new JTabbedPane();
         tabs.addTab("APK", apkTab);
         tabs.addTab("Server live", buildServerTab());
+        tabs.addTab("Kiểm tra dữ liệu", new VerifyPanel(ROOT, this::baseLaunch));
         add(tabs, BorderLayout.CENTER);
 
         loadAndAutoSaveSettings();
@@ -205,6 +213,295 @@ public class ApkToolGui extends JFrame {
         p.add(bar, BorderLayout.NORTH);
         p.add(new JScrollPane(pane), BorderLayout.CENTER);
         return p;
+    }
+
+
+    // ================= Tab "Kiểm tra dữ liệu" =================
+
+    /** Quét / kiểm chứng / so sánh / phát thử các file trong data\server bằng server_live.py (verify, compare, play). */
+    private static final class VerifyPanel extends JPanel {
+        static final String[] CATS = {"Tất cả", "map", "map-json", "npc", "world", "battle", "mapimg", "sprite", "mission", "replay", "anires", "player", "khác"};
+        static final String[] COLS = {"Loại", "File", "Kích thước", "SHA-256 file", "SHA-256 nội dung", "Nhóm trùng", "Trạng thái", "Thông tin"};
+
+        private final Path root;
+        private final java.util.function.Function<String[], Launch> launcher;
+        private final JTextField tfDir = new JTextField();
+        private final JComboBox<String> cbCat = new JComboBox<>(CATS);
+        private final JTextField tfFilter = new JTextField(14);
+        private final JCheckBox cbDup = new JCheckBox("Chỉ file thuộc nhóm trùng nội dung");
+        private final JCheckBox cbBad = new JCheckBox("Chỉ cảnh báo / lỗi");
+        private final DefaultTableModel model = new DefaultTableModel(COLS, 0) {
+            @Override public boolean isCellEditable(int r, int c) { return false; }
+        };
+        private final JTable table = new JTable(model);
+        private final TableRowSorter<DefaultTableModel> sorter = new TableRowSorter<>(model);
+        private final JTextArea out = new JTextArea();
+        private final JLabel lbCount = new JLabel(" ");
+        private final JLabel lbPlay = new JLabel("Phát thử: (chưa kiểm tra)");
+        private final List<JButton> btns = new ArrayList<>();
+        private final List<String[]> rows = new ArrayList<>();      // dữ liệu đầy đủ (SHA-256 đủ 64 ký tự) cùng thứ tự với model gốc
+
+        VerifyPanel(Path root, java.util.function.Function<String[], Launch> launcher) {
+            super(new BorderLayout(6, 6));
+            this.root = root;
+            this.launcher = launcher;
+            tfDir.setText(root.resolve("data").resolve("server").toString());
+            setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
+
+            // --- thanh trên: thư mục + lọc
+            JPanel top = new JPanel(new GridBagLayout());
+            GridBagConstraints g = new GridBagConstraints();
+            g.insets = new Insets(2, 4, 2, 4); g.anchor = GridBagConstraints.WEST;
+            g.gridy = 0; g.gridx = 0; top.add(new JLabel("Thư mục dữ liệu"), g);
+            g.gridx = 1; g.weightx = 1; g.fill = GridBagConstraints.HORIZONTAL; top.add(tfDir, g);
+            g.gridx = 2; g.weightx = 0; g.fill = GridBagConstraints.NONE;
+            JButton bBrowse = add(new JButton("Chọn..."));
+            bBrowse.addActionListener(e -> {
+                JFileChooser fc = new JFileChooser(tfDir.getText());
+                fc.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+                if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) tfDir.setText(fc.getSelectedFile().getAbsolutePath());
+            });
+            top.add(bBrowse, g);
+            g.gridx = 3; JButton bOpen = add(new JButton("Mở thư mục")); bOpen.addActionListener(e -> openDir()); top.add(bOpen, g);
+
+            JPanel filt = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
+            JButton bScan = add(new JButton("Quét và kiểm tra"));
+            bScan.addActionListener(e -> scan());
+            JButton bNet = add(new JButton("Kiểm chứng qua server local (SHA-256)"));
+            bNet.addActionListener(e -> netCheck());
+            filt.add(bScan); filt.add(bNet);
+            filt.add(new JLabel("   Loại:")); filt.add(cbCat);
+            filt.add(new JLabel("Tìm:")); filt.add(tfFilter);
+            filt.add(cbDup); filt.add(cbBad);
+            g.gridy = 1; g.gridx = 0; g.gridwidth = 4; g.fill = GridBagConstraints.HORIZONTAL; top.add(filt, g);
+            add(top, BorderLayout.NORTH);
+
+            // --- bảng + ô kết quả
+            table.setRowSorter(sorter);
+            table.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+            table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+            int[] widths = {70, 210, 80, 130, 130, 90, 80, 560};
+            for (int i = 0; i < widths.length; i++) table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+            table.setDefaultRenderer(Object.class, new DefaultTableCellRenderer() {
+                @Override public Component getTableCellRendererComponent(JTable t, Object v, boolean sel, boolean foc, int r, int c) {
+                    Component comp = super.getTableCellRendererComponent(t, v, sel, foc, r, c);
+                    if (!sel) {
+                        String st = String.valueOf(t.getValueAt(r, 6));
+                        comp.setForeground(st.equals("LỖI") ? new Color(0xC62828) : st.equals("CẢNH BÁO") ? new Color(0xB26A00) : t.getForeground());
+                    }
+                    return comp;
+                }
+            });
+            table.getSelectionModel().addListSelectionListener((ListSelectionEvent e) -> { if (!e.getValueIsAdjusting()) showDetails(); });
+            out.setEditable(false);
+            out.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+            out.setLineWrap(true); out.setWrapStyleWord(true);
+            JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, new JScrollPane(table), new JScrollPane(out));
+            split.setResizeWeight(0.62);
+            add(split, BorderLayout.CENTER);
+
+            // --- thanh dưới: hành động
+            JPanel bottom = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
+            JButton bCmp = add(new JButton("So sánh 2 file đã chọn")); bCmp.addActionListener(e -> compare());
+            JButton bPlay = add(new JButton("Phát thử trên server local")); bPlay.addActionListener(e -> play());
+            JButton bClear = add(new JButton("Gỡ phát thử")); bClear.addActionListener(e -> run("Gỡ phát thử", new String[]{"play", "--clear", "--dir", dir()}, lines -> { appendAll(lines); refreshPlay(); }));
+            JButton bClr = add(new JButton("Xóa ô kết quả")); bClr.addActionListener(e -> out.setText(""));
+            bottom.add(bCmp); bottom.add(bPlay); bottom.add(bClear); bottom.add(bClr); bottom.add(lbCount); bottom.add(lbPlay);
+            add(bottom, BorderLayout.SOUTH);
+
+            javax.swing.event.DocumentListener dl = new javax.swing.event.DocumentListener() {
+                public void insertUpdate(javax.swing.event.DocumentEvent e) { applyFilter(); }
+                public void removeUpdate(javax.swing.event.DocumentEvent e) { applyFilter(); }
+                public void changedUpdate(javax.swing.event.DocumentEvent e) { applyFilter(); }
+            };
+            tfFilter.getDocument().addDocumentListener(dl);
+            cbCat.addActionListener(e -> applyFilter());
+            cbDup.addActionListener(e -> applyFilter());
+            cbBad.addActionListener(e -> applyFilter());
+            out.setText("Bấm \"Quét và kiểm tra\" để quét toàn bộ file dữ liệu.\n"
+                    + "- Nhóm trùng nội dung: các file cùng loại có nội dung giống nhau (SHA-256 sau khi giải nén, bỏ phần đổi theo phiên như id bản sao, ô vào, lời nhắc, dấu hiệu nhiệm vụ).\n"
+                    + "- Chọn 2 dòng rồi \"So sánh\" để xem khác từng byte. Chọn 1 dòng map / npc / world rồi \"Phát thử\": server local sẽ gửi đúng file đó ở lần vào game tiếp theo.\n"
+                    + "- \"Kiểm chứng qua server local\": chạy server tạm, vào từng map và so SHA-256 dữ liệu server gửi với file trên đĩa.\n");
+        }
+
+        private JButton add(JButton b) { btns.add(b); return b; }
+        private String dir() { return tfDir.getText().trim(); }
+
+        // ---------- chạy lệnh server_live.py và nhận kết quả
+        private void run(String title, String[] args, java.util.function.Consumer<List<String>> done) {
+            Launch l = launcher.apply(args);
+            if (l.error != null) { append("[LỖI] " + l.error); return; }
+            append("> " + title + "   (" + String.join(" ", l.cmd) + ")");
+            for (JButton b : btns) b.setEnabled(false);
+            Thread t = new Thread(() -> {
+                List<String> lines = new ArrayList<>();
+                try {
+                    ProcessBuilder pb = new ProcessBuilder(l.cmd).directory(l.dir.toFile()).redirectErrorStream(true);
+                    pb.environment().putAll(l.env);
+                    Process p = pb.start();
+                    try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = br.readLine()) != null) lines.add(line);
+                    }
+                    p.waitFor();
+                } catch (Exception ex) {
+                    lines.add("[LỖI] " + ex.getMessage());
+                }
+                SwingUtilities.invokeLater(() -> {
+                    for (JButton b : btns) b.setEnabled(true);
+                    done.accept(lines);
+                });
+            }, "verify-" + title);
+            t.setDaemon(true);
+            t.start();
+        }
+
+        private void append(String s) { out.append(s + "\n"); out.setCaretPosition(out.getDocument().getLength()); }
+        private void appendAll(List<String> lines) { for (String l : lines) append(l); }
+
+        // ---------- quét
+        /** Dòng bảng "R\tloại\tfile\tkích thước\tsha\tcsha\tnhóm\ttrạng thái\tthông tin" -> 8 trường, hoặc null nếu không phải dòng bảng. */
+        static String[] parseRow(String line) {
+            if (!line.startsWith("R\t")) return null;
+            String[] f = line.split("\t", -1);
+            return f.length >= 9 ? Arrays.copyOfRange(f, 1, 9) : null;
+        }
+
+        static String shortHash(String h) { return h.length() > 16 ? h.substring(0, 16) : h; }
+
+        void scan() {
+            run("Quét và kiểm tra", new String[]{"verify", "--tsv", "--dir", dir()}, lines -> {
+                model.setRowCount(0); rows.clear();
+                List<String> others = new ArrayList<>();
+                for (String l : lines) {
+                    String[] r = parseRow(l);
+                    if (r == null) { others.add(l.startsWith("S\t") ? l.substring(2) : l); continue; }
+                    rows.add(r);
+                    long size = 0;
+                    try { size = Long.parseLong(r[2]); } catch (NumberFormatException ignored) {}
+                    model.addRow(new Object[]{r[0], r[1], size, shortHash(r[3]), shortHash(r[4]), r[5], r[6], r[7]});
+                }
+                appendAll(others);
+                applyFilter();
+                refreshPlay();
+            });
+        }
+
+        void applyFilter() {
+            final String cat = cbCat.getSelectedIndex() <= 0 ? null : String.valueOf(cbCat.getSelectedItem());
+            final String q = tfFilter.getText().trim().toLowerCase();
+            final boolean dup = cbDup.isSelected(), bad = cbBad.isSelected();
+            sorter.setRowFilter(new RowFilter<DefaultTableModel, Integer>() {
+                @Override public boolean include(Entry<? extends DefaultTableModel, ? extends Integer> e) {
+                    if (cat != null && !cat.equals(String.valueOf(e.getValue(0)))) return false;
+                    if (dup && String.valueOf(e.getValue(5)).isEmpty()) return false;
+                    if (bad && String.valueOf(e.getValue(6)).equals("OK")) return false;
+                    if (!q.isEmpty()) {
+                        StringBuilder sb = new StringBuilder();
+                        for (int i : new int[]{0, 1, 5, 6, 7}) sb.append(e.getValue(i)).append(' ');
+                        if (!sb.toString().toLowerCase().contains(q)) return false;
+                    }
+                    return true;
+                }
+            });
+            lbCount.setText("   Hiển thị " + table.getRowCount() + " / " + model.getRowCount() + " file");
+        }
+
+        /** Chỉ số dòng trong danh sách đầy đủ của các dòng đang chọn (đã đổi từ chỉ số hiển thị sang chỉ số model). */
+        private List<String[]> selected() {
+            List<String[]> sel = new ArrayList<>();
+            for (int vr : table.getSelectedRows()) sel.add(rows.get(table.convertRowIndexToModel(vr)));
+            return sel;
+        }
+
+        private void showDetails() {
+            List<String[]> sel = selected();
+            if (sel.size() != 1) return;
+            String[] r = sel.get(0);
+            out.setText("File: " + r[1] + "   (loại " + r[0] + ")\nKích thước: " + r[2] + " byte\nSHA-256 file     : " + r[3]
+                    + "\nSHA-256 nội dung : " + (r[4].isEmpty() ? "-" : r[4]) + "\nNhóm trùng       : " + (r[5].isEmpty() ? "-" : r[5])
+                    + "\nTrạng thái       : " + r[6] + "\nThông tin        : " + r[7] + "\n");
+            if (!r[5].isEmpty()) {
+                StringBuilder same = new StringBuilder("Các file cùng nhóm " + r[5] + " (cùng nội dung):\n");
+                for (String[] o : rows) if (o[5].equals(r[5])) same.append("  ").append(o[1]).append('\n');
+                out.append("\n" + same);
+            }
+        }
+
+        // ---------- so sánh
+        void compare() {
+            List<String[]> sel = selected();
+            if (sel.size() != 2) { append("[!] Hãy chọn đúng 2 dòng để so sánh (giữ Ctrl khi bấm)."); return; }
+            run("So sánh", new String[]{"compare", sel.get(0)[1], sel.get(1)[1], "--dir", dir()}, lines -> { out.setText(""); appendAll(lines); });
+        }
+
+        // ---------- kiểm chứng qua server local
+        void netCheck() {
+            List<String[]> sel = selected();
+            List<String> args = new ArrayList<>(Arrays.asList("verify", "--net", "--tsv", "--dir", dir()));
+            for (String[] r : sel) if (r[0].equals("map")) { String id = baseName(r[1]); if (!id.isEmpty()) { args.add("--map"); args.add(id); } }
+            run("Kiểm chứng qua server local", args.toArray(new String[0]), lines -> {
+                out.setText("Kết quả kiểm chứng (server tạm gửi thật, so SHA-256 với file trên đĩa):\n");
+                out.append(String.format("%8s %8s %8s %8s  %s%n", "map", "map.m", "npc", "world", "chi tiết"));
+                for (String l : lines) {
+                    if (l.startsWith("N\t")) {
+                        String[] f = l.split("\t", -1);
+                        if (f.length >= 6) out.append(String.format("%8s %8s %8s %8s  %s%n", f[1], mark(f[2]), mark(f[3]), mark(f[4]), f[5]));
+                    } else if (l.startsWith("S\t")) out.append("\n" + l.substring(2) + "\n");
+                    else out.append(l + "\n");
+                }
+            });
+        }
+
+        static String mark(String v) { return v.equals("1") ? "ĐÚNG" : v.equals("0") ? "SAI" : "-"; }
+
+        /** "map/30950.m" -> "30950"; không có số thì chuỗi rỗng. */
+        static String baseName(String rel) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("/(\\d+)\\.[a-z]+$").matcher(rel.replace('\\', '/'));
+            return m.find() ? m.group(1) : "";
+        }
+
+        // ---------- phát thử
+        /** Từ các dòng đã chọn: map/<id> -> map; npc/<id> -> npc; world/<id> -> world. Chỉ chọn map thì npc và world lấy cùng id nếu file tồn tại. */
+        static String[] playArgs(List<String[]> sel, String dir) {
+            String map = null, npc = null, world = null;
+            for (String[] r : sel) {
+                String id = baseName(r[1]);
+                if (id.isEmpty()) continue;
+                if (r[0].equals("map") || r[0].equals("map-json")) map = id;
+                else if (r[0].equals("npc")) npc = id;
+                else if (r[0].equals("world")) world = id;
+            }
+            if (map != null) {
+                final String m = map;
+                boolean hasNpc = false, hasWorld = false;
+                for (String[] r : sel) { hasNpc |= r[0].equals("npc"); hasWorld |= r[0].equals("world"); }
+                if (!hasNpc) npc = m;      // server bỏ qua nếu thiếu file; xem log server
+                if (!hasWorld) world = m;
+            }
+            List<String> a = new ArrayList<>(Arrays.asList("play", "--dir", dir));
+            if (map != null) { a.add("--map"); a.add(map); }
+            if (npc != null) { a.add("--npc"); a.add(npc); }
+            if (world != null) { a.add("--world"); a.add(world); }
+            return (map == null && npc == null && world == null) ? null : a.toArray(new String[0]);
+        }
+
+        void play() {
+            String[] a = playArgs(selected(), dir());
+            if (a == null) { append("[!] Hãy chọn dòng map / npc / world để phát thử."); return; }
+            run("Phát thử", a, lines -> { appendAll(lines); refreshPlay(); });
+        }
+
+        void refreshPlay() {
+            run("Đọc phát thử hiện tại", new String[]{"play", "--dir", dir()}, lines -> {
+                String t = lines.isEmpty() ? "" : lines.get(lines.size() - 1);
+                lbPlay.setText("   " + (t.startsWith("phát thử hiện tại") ? "ĐANG PHÁT THỬ " + t.substring(t.indexOf('{')) : "Không phát thử"));
+            });
+        }
+
+        private void openDir() {
+            try { Desktop.getDesktop().open(new File(dir())); } catch (Exception ex) { append("[LỖI] không mở được thư mục: " + ex.getMessage()); }
+        }
     }
 
     // ================= Tab Server live: 2 terminal độc lập =================

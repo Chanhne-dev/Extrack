@@ -3,7 +3,7 @@
 Kho dữ liệu: đường dẫn thư mục + SQLite lưu dữ liệu người chơi THEO TÀI KHOẢN. KHÔNG chạy riêng - được server_live.py gọi.
 
 Bảng:
-  accounts : tên đăng nhập, mật khẩu (PBKDF2 + salt, không lưu mật khẩu thô), ukey (khóa phiên client dùng ở gói 1)
+  accounts : tên đăng nhập, email, mật khẩu (PBKDF2 + salt, không lưu mật khẩu thô), ukey (khóa phiên client dùng ở gói 1)
   actors   : nhân vật của từng tài khoản (tên duy nhất toàn server), map + vị trí đã lưu, chờ xóa, chỉ số (JSON)
   missions : tiến độ nhiệm vụ theo nhân vật ('active' = đang làm, 'done' = đã xong)
 """
@@ -33,7 +33,7 @@ USERNAME_MAX = 32
 PASSWORD_MAX = 64
 PBKDF2_ITER = 100_000
 
-SCHEMA_VERSION = 2          # 2: thêm cột bag, skills (túi đồ, kỹ năng) vào actors
+SCHEMA_VERSION = 3          # 2: thêm cột bag, skills vào actors; 3: thêm cột email vào accounts (dữ liệu đăng ký từ web)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts(
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS accounts(
   pw_iter    INTEGER NOT NULL,
   ukey       INTEGER NOT NULL UNIQUE,
   phone      TEXT    NOT NULL DEFAULT '',
+  email      TEXT    NOT NULL DEFAULT '',
   banned     INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   last_login INTEGER
@@ -126,6 +127,8 @@ class Database:
         if 0 < ver < 2:                                     # nâng cấp 1 -> 2: thêm chỗ lưu túi đồ và kỹ năng
             self.db.execute("ALTER TABLE actors ADD COLUMN bag BLOB")
             self.db.execute("ALTER TABLE actors ADD COLUMN skills BLOB")
+        if 0 < ver < 3:                                     # nâng cấp 2 -> 3: thêm email cho tài khoản đăng ký qua web
+            self.db.execute("ALTER TABLE accounts ADD COLUMN email TEXT NOT NULL DEFAULT ''")
         if ver != SCHEMA_VERSION:
             self.db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
@@ -135,9 +138,9 @@ class Database:
     # ------------------------------------------------------------------ tài khoản
     @staticmethod
     def _acc(row):
-        return None if row is None else {k: row[k] for k in ("id", "username", "ukey", "phone", "banned")}
+        return None if row is None else {k: row[k] for k in ("id", "username", "ukey", "phone", "banned", "email", "created_at", "last_login")}
 
-    def create_account(self, username, password, phone=""):
+    def create_account(self, username, password, phone="", email=""):
         """Trả (tài_khoản, None) hoặc (None, mã_lỗi)."""
         username = (username or "").strip()
         if not 1 <= len(username) <= USERNAME_MAX: return None, "bad_username"
@@ -149,8 +152,8 @@ class Database:
                 ukey = secrets.randbits(62) + 1
                 try:
                     cur = self.db.execute(
-                        "INSERT INTO accounts(username,pw_salt,pw_hash,pw_iter,ukey,phone,created_at) VALUES(?,?,?,?,?,?,?)",
-                        (username, salt, pw, PBKDF2_ITER, ukey, phone or "", int(time.time())))
+                        "INSERT INTO accounts(username,pw_salt,pw_hash,pw_iter,ukey,phone,email,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                        (username, salt, pw, PBKDF2_ITER, ukey, phone or "", email or "", int(time.time())))
                     return self.account_by_id(cur.lastrowid), None
                 except sqlite3.IntegrityError as e:
                     if "username" in str(e): return None, "exists"

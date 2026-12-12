@@ -13,6 +13,9 @@ Lệnh:
               thành 2 cửa sổ console độc lập (server local + server chính); thêm --single để chạy chung 1 cửa sổ
     dump      dump toàn bộ gói của 1 file pcapng ra thư mục (kèm dữ liệu tách sẵn)
     db        quản trị cơ sở dữ liệu người chơi (server\\server.db)
+    verify    quét và kiểm chứng từng file dữ liệu (SHA-256, nhóm file trùng nội dung); --net: kiểm chứng qua server local
+    compare   so sánh 2 file dữ liệu từng byte
+    play      chọn file (map / NPC / nhóm quái) để server local phát thử ở lần vào game tiếp theo
     npc       giải mã 1 file NPC (.bin) ra JSON để xem / sửa
     gui       biên dịch và mở giao diện ApkTool (giải nén APK, đổi IP, build, ký)
     migrate   chuyển APK build / keystore cũ vào apk\\ và chép dữ liệu server cũ (App\\decoded\\unknown) sang data\\server
@@ -259,6 +262,50 @@ def cmd_db(a):
     server_db.cli(args, DB_FILE)
 
 
+# ====================================================================== verify / compare / play (kiểm tra dữ liệu)
+def cmd_verify(a):
+    import server_verify as V
+    d = os.path.abspath(a.dir or ASSET)
+    if not os.path.isdir(d): sys.exit(f"không thấy thư mục dữ liệu: {d}")
+    if a.net:
+        res = V.net_check(d, os.path.abspath(__file__), sys.executable, {int(x) for x in a.map} if a.map else None)
+        if a.tsv:
+            for r in res:
+                ok = lambda v: "-" if v is None else ("1" if v else "0")
+                print("\t".join(["N", str(r["map"]), ok(r["map_ok"]), ok(r["npc_ok"]), ok(r["world_ok"]), " ; ".join(r["detail"]).replace("\t", " ")]))
+            print("S\t" + V.format_net(res)[-1])
+        else:
+            print("\n".join(V.format_net(res)))
+        return
+    rows = V.scan(d, set(a.category) if a.category else None)
+    if a.tsv:
+        print("\n".join(V.format_tsv(rows)))
+        for line in V.summary(rows): print("S\t" + line)
+        return
+    for r in rows:
+        mark = {"OK": "  ok ", "CẢNH BÁO": "CANH?", "LỖI": " LỖI "}[r["status"]]
+        print(f"[{mark}] {r['cat']:9} {r['rel']}  {r['size']}B  sha256={r['sha'][:16]}  {r['group']}  | {r['info']}")
+    print()
+    print("\n".join(V.summary(rows)))
+
+
+def cmd_compare(a):
+    import server_verify as V
+    print(V.compare_files(os.path.abspath(a.dir or ASSET), a.a, a.b))
+
+
+def cmd_play(a):
+    import server_verify as V
+    d = os.path.abspath(a.dir or ASSET)
+    if a.clear:
+        print("đã gỡ phát thử" if V.clear_override(d) else "không có phát thử nào đang bật"); return
+    if a.map is None and a.npc is None and a.world is None:
+        ov = V.read_override(d)
+        print(f"phát thử hiện tại: {ov}" if ov else "không có phát thử nào đang bật"); return
+    ov = V.write_override(d, a.map, a.npc, a.world)
+    print(f"đã bật phát thử {ov}: server local sẽ dùng các file này ở LẦN VÀO GAME TIẾP THEO (vào lại map để thấy). Gỡ: play --clear")
+
+
 # ====================================================================== npc
 def cmd_npc(a):
     import gzip
@@ -402,6 +449,24 @@ def build_parser():
     m = sub.add_parser("migrate", help="chuyển APK/keystore vào apk\\ và dữ liệu server từ thư mục cũ sang data\\server")
     m.add_argument("--old", help="thư mục cũ (mặc định App\\decoded\\unknown)"); m.add_argument("--move", action="store_true", help="chuyển thay vì chép")
     m.add_argument("--dry", action="store_true"); m.set_defaults(fn=cmd_migrate)
+
+    v = sub.add_parser("verify", help="quét + kiểm chứng từng file dữ liệu (SHA-256, nhóm file trùng)",
+                       description="Quét toàn bộ data\\server: kiểm tra từng file, tính SHA-256, nhóm các file có cùng nội dung. --net: chạy server tạm và so SHA-256 dữ liệu server GỬI với file trên đĩa.")
+    v.add_argument("--dir", help="thư mục dữ liệu (mặc định data\\server)")
+    v.add_argument("--category", action="append", help="chỉ quét loại này (map, map-json, npc, world, battle, ...); lặp lại được")
+    v.add_argument("--net", action="store_true", help="kiểm chứng qua server local tạm (gửi thật rồi so SHA-256)")
+    v.add_argument("--map", action="append", help="với --net: chỉ kiểm map này (lặp lại được)")
+    v.add_argument("--tsv", action="store_true", help="xuất dạng bảng tab cho giao diện"); v.set_defaults(fn=cmd_verify)
+
+    c = sub.add_parser("compare", help="so sánh 2 file dữ liệu từng byte", description="So sánh 2 file: SHA-256, nội dung giải nén, byte khác đầu tiên, khác biệt trường JSON / NPC.")
+    c.add_argument("a", help="file A (đường dẫn tương đối trong data\\server hoặc tuyệt đối)"); c.add_argument("b", help="file B")
+    c.add_argument("--dir", help="thư mục dữ liệu"); c.set_defaults(fn=cmd_compare)
+
+    y = sub.add_parser("play", help="chọn file để server local phát thử", description="Ghi .override.json: server local gửi map / NPC / nhóm quái được chọn ở lần vào game tiếp theo.")
+    y.add_argument("--map", type=int, help="id bản đồ cho nhân vật vào (file map\\<id>.m)")
+    y.add_argument("--npc", type=int, help="id file npc\\<id>.bin dùng cho NPC")
+    y.add_argument("--world", type=int, help="id file world\\<id>.bin dùng cho nhóm quái")
+    y.add_argument("--clear", action="store_true", help="gỡ phát thử"); y.add_argument("--dir", help="thư mục dữ liệu"); y.set_defaults(fn=cmd_play)
 
     p = sub.add_parser("paths", help="in đường dẫn đang dùng"); p.set_defaults(fn=cmd_paths)
     return ap

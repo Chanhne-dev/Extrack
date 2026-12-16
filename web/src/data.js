@@ -1,0 +1,11 @@
+export const CHARS=[
+ {n:"Kiếm Phong",sect:"Thiếu Lâm",lv:62,power:48210,hp:5400,mp:2100,atk:812,def:455,agi:190,gear:["Kiếm Thanh Phong","Giáp Huyền Thiết","Nhẫn Long Văn"],bag:["Thuốc hồi lực x12","Thiết tinh x5","Bùa dịch chuyển x3"],quest:["Diệt Hắc lang (3/10)","Giao thư cho Trưởng thôn"],pet:{n:"Bạch Hổ",lv:41,sk:"Hổ Khiếu"},map:"Thành Phong Vân"},
+ {n:"Nguyệt Ảnh",sect:"Nga Mi",lv:48,power:31900,hp:3600,mp:3900,atk:540,def:310,agi:260,gear:["Trâm Ngọc Nguyệt","Y Phục Tuyết Sa"],bag:["Thuốc hồi lực x4"],quest:["Thu thập trúc xanh (5/8)"],pet:{n:"Linh Hồ",lv:30,sk:"Mê Hoặc"},map:"Rừng Trúc"}];
+export const RANK={lv:["Cấp độ",[["Hàn Thiên Vũ","Võ Đang",88],["Kiếm Phong","Thiếu Lâm",62],["Tô Mộ Từ","Cái Bang",61],["Nguyệt Ảnh","Nga Mi",48],["Lục Tiểu Phụng","Đường Môn",47]]],
+ pw:["Lực chiến",[["Hàn Thiên Vũ","Võ Đang",96800],["Tô Mộ Từ","Cái Bang",52300],["Kiếm Phong","Thiếu Lâm",48210],["Nguyệt Ảnh","Nga Mi",31900],["Lục Tiểu Phụng","Đường Môn",29400]]],
+ pk:["Điểm PK",[["Tô Mộ Từ","Cái Bang",412],["Hàn Thiên Vũ","Võ Đang",388],["Lục Tiểu Phụng","Đường Môn",301],["Kiếm Phong","Thiếu Lâm",250],["Nguyệt Ảnh","Nga Mi",120]]]};
+export const EVENTS=[["20:00","Boss thế giới","Thưởng cho người gây sát thương cao nhất"],["21:30","Thi đấu môn phái","Đăng ký tại NPC sứ giả trước 21:15"],["Cả ngày","Đua top cấp độ","Top 3 nhận trang bị hiếm"]];
+export const NEWS=[["09/12","Bảo trì định kỳ","Máy chủ bảo trì từ 04:00 đến 05:00 sáng thứ Năm."],["07/12","Sự kiện đua top cấp","Top 3 cấp độ nhận trang bị hiếm cuối tuần này."],["03/12","Cập nhật nội dung mới","Mở thêm khu vực cho nhân vật cấp 40 trở lên."]];
+export const ITEMS=[{n:"Kiếm Thanh Phong",t:"Vũ khí",lv:40,d:"Công +180, tăng tốc đánh 5%"},{n:"Đao Hắc Thiết",t:"Vũ khí",lv:30,d:"Công +130"},{n:"Giáp Huyền Thiết",t:"Giáp",lv:45,d:"Thủ +160, Sinh lực +400"},{n:"Y Phục Tuyết Sa",t:"Giáp",lv:35,d:"Thủ +90, Nhanh nhẹn +20"},{n:"Thuốc hồi lực",t:"Thuốc",lv:1,d:"Hồi 500 sinh lực"},{n:"Đại hoàn đan",t:"Thuốc",lv:30,d:"Hồi 2.000 sinh lực"},{n:"Thiết tinh",t:"Nguyên liệu",lv:20,d:"Dùng để cường hóa vũ khí"},{n:"Ngọc Long Văn",t:"Nguyên liệu",lv:50,d:"Nâng cấp nhẫn Long Văn"}];
+export const GIFTS={"TANTHU2026":"Gói tân thủ: 1.000 bạc, 5 bình máu","PVTK":"500 bạc"};
+export const CI_REWARD=["100 bạc","200 bạc","Thuốc x5","300 bạc","Thiết tinh x2","500 bạc","Rương hiếm"];
